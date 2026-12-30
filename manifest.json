@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RE:new",
   "short_name": "RE:new",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Firefox extension for relisting Facebook Marketplace listings with an always-open control panel.",
   "icons": {
     "16": "icon16.png",
@@ -18,45 +18,34 @@
     }
   },
   "background": {
-    "scripts": [
-      "background.js"
-    ]
+    "scripts": ["renew.js", "background.js"]
   },
-  "permissions": [
-    "tabs",
-    "scripting",
-    "storage"
-  ],
+  "permissions": ["tabs", "scripting", "storage", "cookies"],
   "host_permissions": [
-    "https://*.facebook.com/*",
+    "https://www.facebook.com/*",
+    "https://web.facebook.com/*",
     "https://*.fbcdn.net/*"
   ],
   "content_scripts": [
     {
       "matches": [
-        "https://www.facebook.com/*",
-        "https://web.facebook.com/*"
+        "https://www.facebook.com/marketplace/you/selling*",
+        "https://www.facebook.com/marketplace/seller/listings*",
+        "https://web.facebook.com/marketplace/you/selling*",
+        "https://web.facebook.com/marketplace/seller/listings*"
       ],
-      "js": [
-        "contentScript.js"
-      ],
-      "run_at": "document_start"
+      "js": ["renew.js", "media.js", "contentScript.js"],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "matches": [
-        "https://www.facebook.com/*",
-        "https://web.facebook.com/*"
-      ],
-      "resources": [
-        "assets/overlay.css",
-        "assets/brand-glyph.png"
-      ]
+      "matches": ["https://www.facebook.com/*", "https://web.facebook.com/*"],
+      "resources": ["assets/overlay.css", "assets/brand-glyph.png"]
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://*.facebook.com https://*.fbcdn.net"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://*.fbcdn.net"
   },
   "browser_specific_settings": {
     "gecko": {
@@ -72,5 +61,6 @@
         ]
       }
     }
-  }
+  },
+  "incognito": "not_allowed"
 }

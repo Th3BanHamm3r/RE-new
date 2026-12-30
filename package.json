@@ -1,23 +1,41 @@
 {
   "name": "REnew-firefox",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Development tooling for the RE:new Firefox extension.",
   "license": "Mozilla Public License Version 2.0",
   "scripts": {
-    "lint": "prek run --all-files",
-    "lint:js": "eslint --fix background.js contentScript.js scripts eslint.config.mjs",
-    "format": "prettier --write --ignore-unknown \"**/*.{md,css}\"",
-    "typecheck": "tsc -p tsconfig.json",
-    "validate": "node scripts/validate.mjs",
-    "static": "npm run typecheck && npm run validate",
-    "check": "npm run lint && npm run static"
+    "format": "make format",
+    "static": "make static",
+    "test": "make test",
+    "check": "make check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.10.0",
+    "@j178/prek": "0.6.1",
+    "@wasm-fmt/ruff_fmt": "0.17.7",
+    "eslint": "10.17.0",
+    "eslint-plugin-prettier": "5.5.4",
     "globals": "17.12.0",
+    "playwright": "1.62.1",
     "prettier": "3.9.6",
-    "typescript": "5.8.3"
+    "prettier-plugin-sh": "0.20.2",
+    "prettier-plugin-toml": "4.1.0",
+    "typescript": "5.8.3",
+    "web-ext": "10.10.0",
+    "domutils-current": "npm:domutils@4.1.2",
+    "domhandler": "5.0.3",
+    "domutils": "file:tools/domutils"
+  },
+  "overrides": {
+    "multimatch": {
+      "minimatch": "11.0.13"
+    },
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    },
+    "node-forge": "1.6.0",
+    "domutils": "$domutils",
+    "parse5": "8.1.1"
   }
 }

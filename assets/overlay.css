@@ -61,71 +61,9 @@
   --mrf-text-secondary: #b0b3b8;
 
   --mrf-disabled: #4e4f50;
+  --mrf-danger: #ff8780;
 
   --mrf-shadow-panel: 0 8px 28px rgba(0, 0, 0, 0.45);
-}
-
-/* -------------------------------------------------------------------------- */
-/* Startup overlay                                                            */
-/* -------------------------------------------------------------------------- */
-
-#mrf-overlay {
-  position: fixed;
-  inset: 0;
-  display: none;
-  z-index: 2147483644;
-  background: rgba(0, 0, 0, 0.34);
-}
-
-#mrf-overlay .mrf-overlay-card {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-
-  transform: translate(-50%, -50%);
-
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-
-  gap: 14px;
-
-  padding: 26px 32px;
-
-  border: 1px solid var(--mrf-divider);
-  border-radius: var(--mrf-radius-panel);
-
-  background: var(--mrf-surface);
-
-  box-shadow: var(--mrf-shadow-panel);
-
-  font-family: var(--mrf-font);
-}
-
-#mrf-overlay .mrf-spinner {
-  width: 42px;
-  height: 42px;
-
-  border: 4px solid var(--mrf-facebook-gray-hover);
-  border-top-color: var(--mrf-blue);
-  border-radius: 50%;
-
-  animation: mrf-spin 0.8s linear infinite;
-}
-
-#mrf-overlay .mrf-overlay-text {
-  margin: 0;
-
-  color: var(--mrf-text);
-
-  font-size: 15px;
-  font-weight: 600;
-}
-
-@keyframes mrf-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -196,6 +134,7 @@
 
 .mrf-age,
 .mrf-age.stale {
+  pointer-events: none;
   position: absolute;
 
   top: 8px;
@@ -262,7 +201,80 @@
   box-shadow: var(--mrf-shadow-panel);
 }
 
+.mrf-panel-body[hidden] {
+  display: none !important;
+}
+.mrf-banner {
+  position: relative;
+}
+.mrf-banner .mrf-version {
+  margin-right: 35px;
+}
+.mrf-banner .mrf-refresh {
+  position: absolute;
+  top: 50%;
+  right: 31px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: white;
+  cursor: pointer;
+}
+.mrf-refresh:hover,
+.mrf-refresh:focus-visible {
+  background: rgb(0 0 0 / 18%);
+}
+.mrf-refresh:focus-visible {
+  outline: 2px solid white;
+}
+.mrf-refresh:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mrf-refresh[aria-busy="true"] svg {
+    animation: mrf-rescan 1s linear infinite;
+  }
+}
+@keyframes mrf-rescan {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mrf-panel-head::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.mrf-panel-head[aria-expanded="false"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.mrf-panel-head:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -5px;
+}
+.mrf-panel-head:hover {
+  background: var(--mrf-blue-hover);
+}
 .mrf-panel-head {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  cursor: pointer;
+  font-family: var(--mrf-font);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -673,419 +685,440 @@
   height: 20px;
 }
 /* -------------------------------------------------------------------------- */
-/* Relist progress                                                            */
-/* -------------------------------------------------------------------------- */
 
-#ai-overlay {
+/* Firefox's top layer keeps the page and control panel inert. */
+dialog.renew-modal {
   position: fixed;
   inset: 0;
-
-  z-index: 2147483645;
-
+  margin: auto;
+  width: min(450px, calc(100vw - 36px));
+  max-height: 82vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--mrf-divider);
+  border-radius: 16px;
+  background: var(--mrf-surface);
+  color: var(--mrf-text);
+  font: 500 16px/1.55 var(--mrf-font);
+  box-shadow: var(--mrf-shadow-panel);
+}
+dialog.renew-modal::backdrop {
+  background: rgba(0, 0, 0, 0.73);
+}
+dialog.renew-modal h2 {
+  font: 700 22px/1.3 var(--mrf-font);
+  color: inherit;
+  text-align: left;
+  margin: 0 0 12px;
+}
+dialog.renew-modal {
+  --renew-success: #075cc7;
+}
+:root[data-mrf-theme="dark"] dialog.renew-modal {
+  --renew-success: #72b6ff;
+}
+dialog.renew-modal.renew-completed {
+  --renew-accent: var(--renew-success);
+  border-top: 5px solid var(--renew-accent);
+}
+dialog.renew-modal .renew-check {
+  color: var(--renew-success);
+  flex: none;
+}
+dialog.renew-modal .renew-cross {
+  color: var(--mrf-danger);
+}
+dialog.renew-modal.renew-issue {
+  --renew-accent: var(--mrf-danger);
+  border-top: 5px solid var(--renew-accent);
+}
+dialog.renew-modal.renew-partial {
+  --renew-accent: #a44400;
+}
+:root[data-mrf-theme="dark"] dialog.renew-modal.renew-partial {
+  --renew-accent: #ff993d;
+}
+dialog.renew-modal .renew-stopped-listing:not([hidden]) {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+dialog.renew-modal h2:has(> .renew-stopped-icon, > .renew-check) {
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--renew-accent) 11%, transparent);
+  color: var(--renew-accent);
   display: flex;
   align-items: center;
-  justify-content: center;
-
-  pointer-events: none;
-
-  background: rgba(0, 0, 0, 0.18);
-
-  opacity: 0;
-
-  transition: opacity 0.2s ease;
+  gap: 9px;
+  flex: none;
 }
-
-#ai-overlay.show {
-  opacity: 1;
+dialog.renew-modal .renew-stopped-icon {
+  flex: none;
+  color: var(--renew-accent);
+  width: 27px;
+  height: 27px;
 }
-
-#ai-overlay .message {
-  min-width: 260px;
-  max-width: calc(100vw - 32px);
-
-  padding: 18px 22px;
-
-  border: 1px solid var(--mrf-border);
-  border-radius: 12px;
-
-  background: var(--mrf-surface);
+dialog.renew-modal .renew-stopped-icon path {
+  fill: var(--renew-accent);
+}
+dialog.renew-modal p,
+.mrf-panel .renew-feedback {
+  font: inherit;
   color: var(--mrf-text);
-
-  box-shadow: var(--mrf-shadow-panel);
-
-  font-family: var(--mrf-font);
-  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  margin: 0;
 }
-
-#ai-overlay .title {
-  color: var(--mrf-text);
-
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.2;
+.mrf-panel .renew-feedback {
+  padding: 16px;
+  font-size: 15px;
 }
-
-#ai-overlay .subtitle {
-  margin-top: 5px;
-
-  color: var(--mrf-text-secondary);
-
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
+dialog.renew-modal p {
+  max-height: 48vh;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-
-#ai-progress-container {
-  position: fixed;
-
-  left: 5px;
-  right: auto;
-  bottom: 5px;
-
-  z-index: 2147483646;
-
+dialog.renew-modal.renew-final,
+dialog.renew-modal:has(.renew-confirm-list:not(:empty), .renew-diagnostics) {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-
-  width: 320px;
-
-  min-height: 82px;
-
-  padding: 14px 16px;
-
-  border: 1px solid var(--mrf-border);
-  border-radius: 12px;
-
-  background: var(--mrf-surface);
+  width: min(700px, calc(100vw - 24px));
+  padding: clamp(14px, 3vw, 24px);
+  max-height: 90vh;
+}
+dialog.renew-modal .renew-tracker[hidden] {
+  display: none;
+}
+dialog.renew-modal .renew-tracker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  gap: 14px;
+  margin-top: 20px;
+  text-align: left;
+}
+dialog.renew-modal p[hidden] + .renew-tracker {
+  margin-top: 0;
+}
+dialog.renew-modal .renew-track-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  gap: 7px;
+}
+dialog.renew-modal .renew-track-labels {
+  font: 600 13px/1.4 var(--mrf-font);
+  font-variant-numeric: tabular-nums;
   color: var(--mrf-text);
-
-  box-shadow: var(--mrf-shadow-panel);
-
-  font-family: var(--mrf-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+dialog.renew-modal .renew-current-title {
+  font-size: 16px;
+}
+dialog.renew-modal .renew-progress-bar {
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 10px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--mrf-divider);
+  color: var(--mrf-blue);
+  accent-color: var(--mrf-blue);
+}
+dialog.renew-modal .renew-progress-bar::-moz-progress-bar {
+  background: var(--mrf-blue);
+  border-radius: 999px;
+}
+dialog.renew-modal .renew-confirm-list:empty {
+  display: none;
+}
+dialog.renew-modal .renew-confirm-list {
+  list-style: decimal outside;
+  padding: 0;
+  padding-inline: 3.5em 0.5em;
+  margin: 16px 0 0;
+  min-height: 2.8em;
+  max-height: 44vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--mrf-divider);
+  font: 400 13px/1.5 var(--mrf-font);
+  font-variant-numeric: tabular-nums;
+}
+dialog.renew-modal .renew-confirm-list li {
+  display: list-item;
+  list-style: decimal outside;
+  margin: 0;
+  padding: 7px 0;
+  font: inherit;
+}
+dialog.renew-modal .renew-confirm-list li::marker {
+  color: var(--mrf-text-secondary);
+  font-weight: 600;
+}
+dialog.renew-modal .renew-confirm-list li + li {
+  border-top: 1px solid var(--mrf-divider);
+}
+dialog.renew-modal .renew-confirm-title {
+  display: block;
+  font: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+dialog.renew-modal .renew-results:not(:empty) {
+  padding-inline: 4px 10px;
+  min-height: 42px;
+  max-height: 36vh;
+}
+dialog.renew-modal .renew-results li {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 9px;
+  padding-block: 10px;
+}
+dialog.renew-modal .renew-results .renew-confirm-title {
   font-size: 14px;
   font-weight: 600;
-
-  opacity: 0;
-
-  transform: translateY(10px);
-
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
-
-  box-sizing: border-box;
 }
-
-#ai-progress-container.show {
-  opacity: 1;
-  padding-bottom: 35px;
-  transform: translateY(0);
+dialog.renew-modal .renew-failure-reason {
+  grid-column: 2;
+  display: block;
+  margin-top: 2px;
+  color: var(--mrf-text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-
-#ai-progress-container #ai-message {
-  min-height: 20px;
-
+dialog.renew-modal .renew-diagnostics {
+  flex: none;
+  min-width: 0;
+  margin-top: 16px;
+  border: 1px solid var(--mrf-border);
+  border-radius: 10px;
+  background: var(--mrf-page-bg);
   color: var(--mrf-text);
-
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
 }
-
-#ai-progress-bar-container {
-  position: relative;
-
-  height: 8px;
-
-  margin-top: 10px;
-  margin-left: 0;
-
-  overflow: visible;
-
-  border-radius: 999px;
-
+dialog.renew-modal .renew-diagnostics summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  cursor: pointer;
+  padding: 12px 14px;
+  font: 600 15px/1.35 var(--mrf-font);
+  border-radius: 9px;
+}
+dialog.renew-modal .renew-diagnostics[open] summary {
+  list-style-type: disclosure-open;
+}
+dialog.renew-modal .renew-diagnostics summary:hover {
   background: var(--mrf-facebook-gray-hover);
 }
-
-#ai-progress-bar-container #ai-progress-bar {
-  width: 0;
-  height: 8px;
-
-  border-radius: inherit;
-
-  background: var(--mrf-blue);
-
-  transition: width 0.3s ease-out;
-}
-
-#ai-progress-bar-container #ai-progress-text {
-  position: absolute;
-
-  top: 13px;
-  left: 0;
-
-  color: var(--mrf-text-secondary);
-
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Dialogs                                                                    */
-/* -------------------------------------------------------------------------- */
-
-.dialog-overlay {
-  position: fixed;
-
-  inset: 0;
-
-  z-index: 2147483647;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  background: rgba(0, 0, 0, 0.7);
-
-  font-family: var(--mrf-font);
-}
-
-.dialog {
-  width: min(400px, calc(100vw - 32px));
-
-  padding: 22px;
-
-  border: 1px solid var(--mrf-divider);
-  border-radius: 12px;
-
+dialog.renew-modal .renew-log {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: clamp(110px, 28vh, 320px);
+  padding: 12px 14px;
+  border: 0;
+  border-block: 1px solid var(--mrf-border);
+  border-radius: 0;
   background: var(--mrf-surface);
   color: var(--mrf-text);
-
-  box-shadow: var(--mrf-shadow-panel);
-
-  box-sizing: border-box;
+  font:
+    400 13px/1.55 ui-monospace,
+    Consolas,
+    monospace;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  overscroll-behavior: contain;
+  resize: none;
+  user-select: text;
 }
-
-.dialog-title {
-  margin-bottom: 8px;
-
-  color: var(--mrf-text);
-
-  font-size: 21px;
-  font-weight: 700;
-  line-height: 1.2;
-
-  text-align: center;
+dialog.renew-modal .renew-diagnostics summary:focus-visible,
+dialog.renew-modal .renew-log:focus-visible {
+  outline: 2px solid var(--mrf-blue);
+  outline-offset: -2px;
 }
-
-.dialog-subtitle {
-  margin: 0 auto 18px;
-
-  color: var(--mrf-text-secondary);
-
-  font-size: 14px;
-  line-height: 1.45;
-
-  text-align: center;
-}
-
-/*
- * Existing dialog HTML includes inline #333/#666 text colors.
- * Override those inline values so dialogs also follow dark mode.
- */
-.dialog-subtitle [style*="color: #333"],
-.dialog-subtitle [style*="color:#333"] {
-  color: var(--mrf-text) !important;
-}
-
-.dialog-subtitle [style*="color: #666"],
-.dialog-subtitle [style*="color:#666"] {
-  color: var(--mrf-text-secondary) !important;
-}
-
-.dialog-buttons {
+dialog.renew-modal .renew-copy-row {
   display: flex;
-  flex-direction: column;
-
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  padding: 9px 12px;
 }
-
-.dialog-btn {
-  min-height: 44px;
-
-  padding: 10px 16px;
-
-  border-radius: 8px;
-
-  cursor: pointer;
-
-  font-family: var(--mrf-font);
-  font-size: 14px;
-  font-weight: 700;
+dialog.renew-modal .renew-copy-status {
+  flex: 1 1 120px;
+  font: 500 13px/1.4 var(--mrf-font);
 }
-
-.dialog-btn-primary {
-  border: 1px solid var(--mrf-blue);
-
-  background: var(--mrf-blue);
-  color: var(--mrf-white);
-}
-
-.dialog-btn-primary:hover {
-  background: var(--mrf-blue-hover);
-}
-
-.dialog-btn-secondary,
-.dialog-btn-cancel {
+dialog.renew-modal .renew-copy-row button {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 8px 14px;
   border: 1px solid var(--mrf-border);
-
+  color: var(--mrf-text);
+  background: var(--mrf-surface);
+  font-size: 14px;
+}
+dialog.renew-modal .renew-copy-row button:hover {
+  background: var(--mrf-facebook-gray-hover);
+}
+dialog.renew-modal .renew-actions:not(:empty) {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+dialog.renew-modal button {
+  flex: auto;
+  border: 0;
+  padding: 11px 14px;
+  border-radius: 9px;
+  font: 600 15px/1.35 var(--mrf-font);
+  cursor: pointer;
+  color: #fff;
+  background: #075ac7;
+}
+dialog.renew-modal button:first-child:not(:only-child) {
   background: var(--mrf-facebook-gray);
   color: var(--mrf-text);
 }
-
-.dialog-btn-secondary:hover,
-.dialog-btn-cancel:hover {
-  background: var(--mrf-facebook-gray-hover);
+/* All final dialogs use the same header, content, optional log and actions. */
+dialog.renew-modal.renew-final {
+  gap: 16px;
 }
-
-.dialog-btn small {
-  display: block;
-
-  margin-top: 2px;
-
-  color: inherit;
-
-  font-size: 12px;
-  font-weight: 500;
+dialog.renew-modal.renew-final
+  > :is(h2, .renew-results, .renew-diagnostics, .renew-actions) {
+  margin: 0;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Completion toast                                                           */
-/* -------------------------------------------------------------------------- */
-
-#mrf-celebration {
-  position: fixed;
-
-  top: 24px;
-  right: 24px;
-
-  z-index: 2147483646;
-
-  animation:
-    mrf-toast-in 0.25s ease-out,
-    mrf-toast-out 0.25s ease 7.7s forwards;
+dialog.renew-modal.renew-final > .renew-actions:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  flex: none;
 }
-
-@keyframes mrf-toast-in {
-  from {
-    opacity: 0;
-
-    transform: translateX(30px);
-  }
-
-  to {
-    opacity: 1;
-
-    transform: none;
-  }
+dialog.renew-modal.renew-final > .renew-actions button {
+  min-width: 0;
+  padding-inline: 8px;
 }
-
-@keyframes mrf-toast-out {
-  to {
-    opacity: 0;
-
-    transform: translateX(30px);
-  }
-}
-
-.mrf-toast-card {
-  display: flex;
-  align-items: flex-start;
-
-  gap: 12px;
-
-  width: 320px;
-
-  padding: 14px;
-
-  border: 1px solid var(--mrf-divider);
-  border-radius: 12px;
-
-  background: var(--mrf-surface);
-
-  box-shadow: var(--mrf-shadow-panel);
-
-  font-family: var(--mrf-font);
-
-  box-sizing: border-box;
-}
-
-.mrf-toast-icon {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-
-  width: 34px;
-  height: 34px;
-
-  border-radius: 50%;
-
-  background: var(--mrf-blue);
-  color: var(--mrf-white);
-
-  font-size: 17px;
-  font-weight: 800;
-}
-
-.mrf-toast-title {
-  margin-bottom: 2px;
-
+dialog.renew-modal.renew-final > .renew-actions button:not(:last-child) {
+  background: var(--mrf-facebook-gray);
   color: var(--mrf-text);
-
-  font-size: 14px;
-  font-weight: 700;
+}
+dialog.renew-modal.renew-final > p:not([hidden]) {
+  min-height: 3em;
+  border-block: 1px solid var(--mrf-divider);
+  padding: 10px 4px;
+}
+dialog.renew-modal button:focus-visible {
+  outline: 3px solid var(--mrf-blue);
+  outline-offset: 3px;
+}
+.mrf-age[hidden] {
+  display: none;
 }
 
-.mrf-toast-text {
-  color: var(--mrf-text-secondary);
+/* Explicit one-item action for a refused duplicate in Needs Attention. */
+.renew-repair {
+  position: relative;
+  z-index: 10;
+  display: block;
+  align-self: center;
+  flex: none;
+  margin: 8px;
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--mrf-radius-control);
+  background: #075acc;
+  color: #fff;
+  font: 650 14px/1.3 var(--mrf-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.renew-repair:hover {
+  background: #064cae;
+}
+.renew-repair:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 
+#mrf-select-btn .renew-backup-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-top: 10px;
+  border-top: 1px solid var(--mrf-divider);
+}
+#mrf-select-btn .renew-backup-actions > .mrf-chip {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  height: auto;
+  margin: 0;
+  padding: 7px 4px;
+  font: 650 13px/1.25 var(--mrf-font);
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  background: #075acc;
+  border-color: #075acc;
+  color: #fff;
+}
+#mrf-select-btn .renew-backup-actions:has(> .mrf-chip:nth-child(4)) {
+  gap: 6px;
+}
+#mrf-select-btn
+  .renew-backup-actions:has(> .mrf-chip:nth-child(4))
+  > .mrf-chip {
+  padding-inline: 1px;
   font-size: 12px;
-  line-height: 1.45;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Mobile                                                                     */
-/* -------------------------------------------------------------------------- */
-
-@media (max-width: 420px) {
-  #mrf-select-btn {
-    left: 5px !important;
-    bottom: 5px !important;
-
-    width: calc(100vw - 10px);
-    max-width: calc(100vw - 10px) !important;
-  }
-
-  .mrf-panel {
-    width: 100%;
-  }
-
-  .mrf-panel-body {
-    padding: 10px;
-  }
-
-  .mrf-section {
-    padding: 9px;
-  }
-
-  #ai-progress-container {
-    width: calc(100vw - 10px);
-  }
-
-  .mrf-toast-card {
-    width: min(320px, calc(100vw - 32px));
-  }
+#mrf-select-btn .renew-backup-actions > .mrf-chip:hover:not(:disabled) {
+  background: #064cae;
+  border-color: #064cae;
+}
+#mrf-select-btn .renew-backup-actions > .mrf-chip:last-child {
+  background: var(--mrf-facebook-gray);
+  border-color: var(--mrf-border);
+  color: var(--mrf-text);
+}
+#mrf-select-btn
+  .renew-backup-actions
+  > .mrf-chip:last-child:hover:not(:disabled) {
+  background: var(--mrf-facebook-gray-hover);
+  border-color: var(--mrf-hover-border);
+}
+#mrf-select-btn .renew-backup-actions > .mrf-chip:focus-visible {
+  outline: 2px solid var(--mrf-text);
+  outline-offset: 1px;
+}
+#mrf-select-btn .renew-backup-actions > .mrf-chip:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+dialog.renew-modal .renew-listing-counter {
+  margin-top: 3px;
+  font-weight: 600;
+  font-size: 13px;
 }

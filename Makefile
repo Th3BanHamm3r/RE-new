@@ -1,129 +1,277 @@
-SHELL := /bin/sh
+.DEFAULT_GOAL := help
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+NPM ?= cmd.exe /d /c npm.cmd
+else
+PYTHON ?= python3
+NPM ?= npm
+endif
+export PYTHON
+PIP ?= "$(PYTHON)" -m pip
+PREK_JS := node_modules/@j178/prek/bin/prek.js
+PREK_GOALS := format static test check set-version package export verify-xpi
+.PHONY: help install install-clean install-hook $(PREK_GOALS)
 
-NODE_MAJOR := 22
-PREK_VERSION := 0.5.2
-PREK := $(HOME)/.local/bin/prek
-WEB_EXT_VERSION := 10.6.0
-WEB_EXT := $(HOME)/.local/bin/web-ext
-ENV_FILE := .env
-ENV_EXAMPLE := .env.example
+# GNU Make treats a positional version as a second goal. Accept it only
+# for set-version and never turn arbitrary goal text into a Make rule.
+ifneq ($(filter set-version,$(MAKECMDGOALS)),)
+override RENEW_VERSION := $(word 2,$(MAKECMDGOALS))
+export RENEW_VERSION
+ifneq ($(MAKECMDGOALS),$(strip set-version $(RENEW_VERSION)))
+$(error Usage: make set-version [X.Y.Z])
+endif
+ifneq ($(RENEW_VERSION),)
+strip-chars = $(if $(2),$(call strip-chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,11,$(2))),$(1))
+ifneq ($(call strip-chars,$(RENEW_VERSION),0 1 2 3 4 5 6 7 8 9 .),)
+$(error Usage: make set-version [X.Y.Z])
+endif
+.PHONY: $(RENEW_VERSION)
+$(RENEW_VERSION): set-version ;
+endif
+endif
 
-VERSION = $(shell node -p "require('./manifest.json').version")
-DIST_DIR := dist
-PACKAGE_DIR := $(DIST_DIR)/extension
-SIGNED_DIR := $(DIST_DIR)/signed
-RELEASE_XPI := $(DIST_DIR)/REnew-firefox-v$(VERSION).xpi
+# Make prints help without starting a shell or requiring any installed tools.
+ifeq ($(filter-out help,$(MAKECMDGOALS)),)
+MAKEFLAGS += -s
+endif
+define HELP_TEXT
+RE:new for Firefox - make <target>
+  install        Check Windows tools via WinGet, install dependencies, Firefox and the prek hook
+  install-hook   Rebuild the local prek hook using the installed Node and Make paths
+  install-clean  Remove node_modules and reinstall dependencies, Firefox and the prek hook
+  format         Apply repository-wide formatting and check the result
+  static         Run ESLint, codespell, TypeScript, extension validation and web-ext lint
+  test           Run offline regression and Firefox workflow tests
+  check          Run all read-only prek checks (also runs before commit)
+  set-version    Increment the patch version or use make set-version 1.1.0
+  package        Run checks and submit to Mozilla for a signed XPI in dist/
+  export         Write a source ZIP in dist/ using .gitignore, without signing
+  verify-xpi     Compare the current XPI payload with the runtime files
+endef
 
-.PHONY: install-dev lint static check package clean
+help:
+	@$(info $(HELP_TEXT))
 
-install-dev:
-	@current_node_major="$$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"; \
-	if [ "$$current_node_major" != "$(NODE_MAJOR)" ]; then \
-		if ! command -v apt-get >/dev/null 2>&1; then \
-			echo "Node.js $(NODE_MAJOR) is required." >&2; \
-			echo "Automatic installation is currently supported on Debian/Ubuntu systems." >&2; \
-			exit 1; \
-		fi; \
-		echo "Installing Node.js $(NODE_MAJOR)..."; \
-		sudo apt-get update; \
-		sudo apt-get install -y curl ca-certificates; \
-		curl -fsSL https://deb.nodesource.com/setup_$(NODE_MAJOR).x \
-			| sudo -E bash -; \
-		sudo apt-get install -y nodejs; \
-	fi
-	@node_major="$$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || printf '0')"; \
-	if [ "$$node_major" != "$(NODE_MAJOR)" ]; then \
-		echo "Node.js $(NODE_MAJOR) installation failed." >&2; \
-		echo "Found: $$(node --version 2>/dev/null || echo 'not installed')" >&2; \
-		exit 1; \
-	fi
-	@echo "Using Node.js $$(node --version)"
-	@echo "Using npm $$(npm --version)"
-	npm ci
-	@current_web_ext_version="$$($(WEB_EXT) --version 2>/dev/null || true)"; \
-	if [ "$$current_web_ext_version" != "$(WEB_EXT_VERSION)" ]; then \
-		echo "Installing web-ext $(WEB_EXT_VERSION)..."; \
-		npm install --global --prefix "$(HOME)/.local" "web-ext@$(WEB_EXT_VERSION)"; \
-	fi
-	@current_prek_version="$$($(PREK) --version 2>/dev/null | awk '{print $$2}')"; \
-	if [ "$$current_prek_version" != "$(PREK_VERSION)" ]; then \
-		if ! command -v pipx >/dev/null 2>&1; then \
-			if ! command -v apt-get >/dev/null 2>&1; then \
-				echo "pipx is required to install prek $(PREK_VERSION)." >&2; \
-				echo "Automatic pipx installation is currently supported on Debian/Ubuntu systems." >&2; \
-				exit 1; \
-			fi; \
-			echo "Installing pipx..."; \
-			sudo apt-get update; \
-			sudo apt-get install -y pipx; \
-		fi; \
-		echo "Installing prek $(PREK_VERSION) from PyPI..."; \
-		PIPX_BIN_DIR="$(HOME)/.local/bin" pipx install --force "prek==$(PREK_VERSION)"; \
-	fi
-	@$(PREK) --version
-	@$(WEB_EXT) --version
-	@if [ ! -f "$(ENV_FILE)" ]; then \
-		cp "$(ENV_EXAMPLE)" "$(ENV_FILE)"; \
-		chmod 600 "$(ENV_FILE)"; \
-		echo "Created $(ENV_FILE). Add your Mozilla Add-ons API credentials before running 'make package'."; \
-	else \
-		chmod 600 "$(ENV_FILE)"; \
-		echo "Keeping existing $(ENV_FILE)."; \
-	fi
-	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
-		$(PREK) install -f; \
-		echo "Configured prek Git hook."; \
-	else \
-		echo "Dependencies installed."; \
-		echo "Initialize Git and rerun 'make install-dev' to install the prek hook."; \
-	fi
+# These bootstrap recipes use one quoted Node argument on Windows and Unix.
+# Keep user paths in the environment and pass them as individual arguments.
+define INSTALL_HOOK
+const fs = require('node:fs'), { spawnSync, execFileSync } = require('node:child_process');
+const git = (...args) => spawnSync('git',args,{encoding:'utf8'});
+const root = git('rev-parse','--show-prefix');
+if (root.error) throw root.error;
+if (root.status || root.stdout.trim()) {
+  if ('$(filter install install-clean,$(MAKECMDGOALS))' === '') throw Error('Run make install-hook from the Git root.');
+  console.log('No Git root here. Run make install from the Git root after initializing Git.');
+  process.exit(0);
+}
+const config = key => git('config','--local','--get-all',key).stdout.trim();
+if (config('core.hooksPath') === '.githooks' && fs.existsSync('.githooks/pre-commit') &&
+    fs.readFileSync('.githooks/pre-commit','utf8').includes('renew-index.'))
+  execFileSync('git',['config','--local','--unset','core.hooksPath']);
+if (git('config','--get','core.hooksPath').status === 0)
+  throw Error('Custom core.hooksPath is active. Existing hooks were preserved.');
+const dir = git('rev-parse','--git-common-dir').stdout.trim();
+const hook = dir + '/hooks/pre-commit';
+if (fs.existsSync(hook) && (fs.lstatSync(hook).isSymbolicLink() ||
+    !fs.readFileSync(hook,'utf8').includes('File generated by prek:')))
+  throw Error('Existing hook is not managed by prek. Kept it in place.');
+const old = config('hook.prek-managed-pre-commit.command');
+const prek = (...args) => execFileSync(process.execPath,['$(PREK_JS)',...args],{stdio:'inherit'});
+if (old) {
+  if (!['exec ./node_modules/.bin/prek','exec node $(PREK_JS)'].some(cmd => old === cmd + ' hook-impl --hook-type=pre-commit --'))
+    throw Error('A different prek command is configured. Kept it in place.');
+  prek('uninstall','--hook-type','pre-commit');
+}
+const path = require('node:path');
+const make = process.platform === 'win32' ? 'make.exe' : 'make';
+const makeDir = process.env.PATH.split(path.delimiter).find(folder =>
+  path.isAbsolute(folder) && fs.existsSync(path.join(folder,make)));
+if (!makeDir) throw Error('Add GNU Make to PATH before installing the hook.');
+function launch() {
+  const path = require('node:path');
+  const [makeDir] = process.argv.splice(1,1);
+  process.env.PATH = [path.dirname(process.execPath),makeDir,process.env.PATH].join(path.delimiter);
+  require('./' + process.argv[1]);
+}
+const command = [process.execPath.split(path.sep).join('/'),'-e',
+  '(' + launch.toString() + ')()', '--', makeDir.split(path.sep).join('/'), '$(PREK_JS)']
+  .map(arg => JSON.stringify(arg)).join(' ');
+prek('install','--git-dir',dir,'--hook-type','pre-commit','--hook-command',command);
+endef
 
-lint:
-	$(PREK) run --all-files
+# The Windows bootstrap must run without Node, Python, Git or a POSIX shell.
+# GNU Make 3.81 starts a separate process per recipe line. Run the existing
+# target in a child Make so every step inherits the refreshed PATH. The parent
+# terminal may still have the PATH from before WinGet ran.
+ifeq ($(OS),Windows_NT)
+ifneq ($(RENEW_DEPENDENCIES_READY),1)
+WINDOWS_SETUP_NEEDED := 1
+endif
+endif
+ifeq ($(WINDOWS_SETUP_NEEDED),1)
+export RENEW_MAKE_EXE := $(MAKE_COMMAND)
+# A 32-bit make.exe can use Sysnative to reach 64-bit Windows PowerShell.
+WIN_PS := powershell.exe
+ifneq ($(wildcard $(SystemRoot)/Sysnative/WindowsPowerShell/v1.0/powershell.exe),)
+WIN_PS := $(SystemRoot)/Sysnative/WindowsPowerShell/v1.0/powershell.exe
+endif
+# Keep PowerShell source out of the shell command line. Git for Windows
+# can put sh on PATH, where double quotes still expand PowerShell variables.
+# "value" preserves dollar signs and "strip" joins the lines.
+define WINDOWS_DISCOVERY
+$ErrorActionPreference = 'Stop';
+$sep = [IO.Path]::PathSeparator;
+function Update-ToolPath {
+  $paths = @($env:PATH, [Environment]::GetEnvironmentVariable('Path','Machine'),
+    [Environment]::GetEnvironmentVariable('Path','User')) -split $sep;
+  foreach ($root in @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+    if (!$root) { continue; }
+    if ($root -eq $env:LOCALAPPDATA) {
+      $paths += Join-Path $root 'Microsoft/WindowsApps';
+      $root = Join-Path $root 'Programs';
+    }
+    $paths += Join-Path $root 'nodejs';
+    $paths += Join-Path $root 'Git/cmd';
+    $paths += Get-ChildItem -Path (Join-Path $root 'Python/Python3*'), (Join-Path $root 'Python3*')
+      -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object FullName;
+  }
+  $env:PATH = ($paths | Where-Object { $_ } | Select-Object -Unique) -join $sep;
+}
+function Get-ToolVersion($File) {
+  try {
+    $line = & $File --version 2>$null;
+    if ($LASTEXITCODE -eq 0 -and [string]$line -match '(\d+\.\d+\.\d+)') {
+      return [version]$Matches[1];
+    }
+  } catch { return $null; }
+}
+function Find-Tool($Name) {
+  foreach ($app in Get-Command -Name $Name -CommandType Application -All -ErrorAction SilentlyContinue) {
+    $file = $app.Path;
+    if ($file -match '[\\/]WindowsApps[\\/]python(3)?\.exe$') { continue; }
+    $v = Get-ToolVersion $file;
+    if (!$v) { continue; }
+    if ($Name -eq 'node.exe' -and !(($v.Major -eq 22 -and $v.Minor -ge 13) -or $v.Major -ge 24)) { continue; }
+    if ($Name -eq 'git.exe' -and $v -lt [version]'2.36.0') { continue; }
+    if ($Name -notin @('node.exe','npm.cmd','git.exe') -and ($v.Major -ne 3 -or $v.Minor -lt 9)) { continue; }
+    Write-Host ('Found ' + $Name + ' ' + $v);
+    return $file;
+  }
+}
+function Use-Tool($Name) {
+  $file = Find-Tool $Name;
+  if (!$file) { return $false; }
+  $env:PATH = (Split-Path -Parent $file) + $sep + $env:PATH;
+  return $true;
+}
+function Use-Python {
+  if ($env:PYTHON -and $env:PYTHON -notin @('python','python.exe')) {
+    $file = Find-Tool $env:PYTHON;
+    if (!$file) { throw 'PYTHON must point to a working Python 3.9+ interpreter. Correct or unset it and retry.'; }
+  } else {
+    $file = Find-Tool 'python.exe';
+    if (!$file) { $file = Find-Tool 'py.exe'; }
+  }
+  if (!$file) { return $false; }
+  $env:PYTHON = $file;
+  return $true;
+}
+Update-ToolPath;
+endef
 
-static:
-	npm run static
+# Only installation can invoke WinGet. All other goals just locate their tools.
+define WINDOWS_INSTALL
+function Use-Node {
+  return (Use-Tool 'node.exe') -and (Use-Tool 'npm.cmd');
+}
+function Install-Tool($Id) {
+  $winget = (Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue).Path;
+  if (!$winget) { throw ('Missing ' + $Id + '. Install or update App Installer for WinGet, then rerun make install.'); }
+  Write-Host ('Installing ' + $Id + ' with WinGet...');
+  & $winget install --id $Id --exact --source winget --silent
+    --accept-package-agreements --accept-source-agreements --disable-interactivity;
+  if ($LASTEXITCODE -ne 0) { throw ('WinGet failed for ' + $Id + ' (exit ' + $LASTEXITCODE + ').'); }
+  Update-ToolPath;
+}
+if (!(Use-Node)) {
+  Install-Tool 'OpenJS.NodeJS.24';
+  if (!(Use-Node)) { throw 'Node.js and npm.cmd are still unavailable. Repair the Node.js installation including npm.'; }
+}
+if (!(Use-Tool 'git.exe')) {
+  Install-Tool 'Git.Git';
+  if (!(Use-Tool 'git.exe')) { throw 'Git 2.36+ is still unavailable. Check the Git for Windows installation.'; }
+}
+if (!(Use-Python)) {
+  Install-Tool 'Python.Python.3.13';
+  if (!(Use-Python)) { throw 'Python 3.9+ is still unavailable. Check the Python installation.'; }
+}
+endef
 
-check: lint static
+define WINDOWS_CHECK
+if (!(Use-Tool 'node.exe')) { throw 'Node.js 22.13+ on 22.x or Node.js 24+ required. Run make install.'; }
+if (!(Use-Tool 'git.exe')) { throw 'Git 2.36+ required. Run make install.'; }
+endef
+define WINDOWS_PYTHON
+if (!(Use-Python)) { throw 'Python 3.9+ required. Run make install.'; }
+endef
+
+# Forward only the fixed target and the validated positional version. Keep
+# package's check prerequisite in the child to avoid running the suite twice.
+install install-clean: WIN_TOOLS = $(value WINDOWS_INSTALL)
+$(PREK_GOALS): WIN_TOOLS = $(value WINDOWS_CHECK) $(if $(filter-out format set-version,$@),$(value WINDOWS_PYTHON))
+WIN_VERSION = $(if $(filter set-version,$@),$(if $(RENEW_VERSION), '$(RENEW_VERSION)'))
+install-hook: WIN_TOOLS = $(value WINDOWS_CHECK)
+export RENEW_WINDOWS_SCRIPT = $(strip $(value WINDOWS_DISCOVERY) $(WIN_TOOLS)) & $$env:RENEW_MAKE_EXE '$@'$(WIN_VERSION) 'RENEW_DEPENDENCIES_READY=1'; exit $$LASTEXITCODE
+install install-clean install-hook $(PREK_GOALS):
+	@$(WIN_PS) -NoLogo -NoProfile -NonInteractive -Command "& ([scriptblock]::Create([Environment]::GetEnvironmentVariable('RENEW_WINDOWS_SCRIPT')))"
+else
+unexport RENEW_WINDOWS_SCRIPT
+# GNU Make runs recursive $(MAKE) recipes even with -n. Keep the install
+# sequence in the same process so a dry run cannot launch a child Make.
+install install-clean: install-hook
+ifneq ($(filter install install-clean,$(MAKECMDGOALS)),)
+.PHONY: install-dependencies
+install-hook: install-dependencies
+install-dependencies:
+	$(if $(filter install-clean,$(MAKECMDGOALS)),@node -e "require('node:fs').rmSync('node_modules',{recursive:true,force:true,maxRetries:3})")
+	$(NPM) ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
+	$(PIP) install --disable-pip-version-check --no-deps --no-compile --only-binary=:all: --require-hashes --target node_modules/.codespell -r requirements-dev.txt
+	node node_modules/playwright/cli.js install $(PLAYWRIGHT_INSTALL_FLAGS) firefox
+endif
+
+install-hook:
+	node $(PREK_JS) validate-config prek.toml
+	@node -e "$(strip $(INSTALL_HOOK))"
+
+# A temporary Git directory includes new files and honors nested ignore rules.
+# Never stage files, change the user's index, or pass signing secrets to checks.
+define RUN_PREK
+const fs = require('node:fs'), path = require('node:path');
+const {spawnSync,execFileSync} = require('node:child_process');
+const env = process.env, target = process.argv[1];
+for (const key of ['GIT_INDEX_FILE','GIT_COMMON_DIR','GIT_DIR','GIT_WORK_TREE','SKIP','PREK_SKIP','NODE_TEST_CONTEXT']) delete env[key];
+if (target !== 'package') {delete env.WEB_EXT_API_KEY; delete env.WEB_EXT_API_SECRET;}
+const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'renew-'));
+try {
+  const git = path.join(tmp,'git'), files = path.join(tmp,'files');
+  env.GIT_CONFIG_GLOBAL = path.join(tmp,'empty-config');
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  fs.writeFileSync(env.GIT_CONFIG_GLOBAL,'');
+  execFileSync('git',['init','-q','--bare','--template=',git]);
+  Object.assign(env,{GIT_DIR:git,GIT_WORK_TREE:process.cwd(),RENEW_TARGET:target});
+  const fd = fs.openSync(files,'w');
+  try {execFileSync('git',['ls-files','--others','--exclude-standard','-z'],{stdio:['ignore',fd,'inherit']});}
+  finally {fs.closeSync(fd);}
+  const local = '$(PREK_JS)';
+  const tool = env.PREK || (fs.existsSync(local) ? local : 'prek');
+  const cmd = tool.endsWith('.js') ? [process.execPath,tool] : [tool];
+  const result = spawnSync(cmd[0],[...cmd.slice(1),'run','--config','prek.toml','--stage','manual','--group',target,'--files0-from',files],{stdio:'inherit'});
+  if (result.error) throw Error('Cannot start prek. Run make install first. ' + result.error.message);
+  process.exitCode = result.status ?? 1;
+} finally {fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3});}
+endef
 
 package: check
-	@test -f "$(ENV_FILE)" || { \
-		echo "$(ENV_FILE) is missing. Run 'make install-dev' first." >&2; \
-		exit 1; \
-	}
-	@set -a; \
-	. "./$(ENV_FILE)"; \
-	set +a; \
-	if [ -z "$${WEB_EXT_API_KEY:-}" ]; then \
-		echo "WEB_EXT_API_KEY is not set in $(ENV_FILE)." >&2; \
-		exit 1; \
-	fi; \
-	if [ -z "$${WEB_EXT_API_SECRET:-}" ]; then \
-		echo "WEB_EXT_API_SECRET is not set in $(ENV_FILE)." >&2; \
-		exit 1; \
-	fi
-	@rm -rf "$(PACKAGE_DIR)" "$(SIGNED_DIR)"
-	@mkdir -p "$(PACKAGE_DIR)" "$(SIGNED_DIR)"
-	@cp manifest.json background.js contentScript.js icon16.png icon48.png icon128.png "$(PACKAGE_DIR)/"
-	@cp -R assets "$(PACKAGE_DIR)/assets"
-	@"$(WEB_EXT)" lint --source-dir="$(PACKAGE_DIR)"
-	@set -a; \
-	. "./$(ENV_FILE)"; \
-	set +a; \
-	"$(WEB_EXT)" sign \
-		--channel=unlisted \
-		--source-dir="$(PACKAGE_DIR)" \
-		--artifacts-dir="$(SIGNED_DIR)" \
-		--no-input
-	@xpi="$$(find "$(SIGNED_DIR)" -type f -name '*.xpi' -print -quit)"; \
-	if [ -z "$$xpi" ]; then \
-		echo "web-ext completed but no signed XPI was produced." >&2; \
-		exit 1; \
-	fi; \
-	rm -f "$(RELEASE_XPI)"; \
-	mv "$$xpi" "$(RELEASE_XPI)"; \
-	rm -rf "$(PACKAGE_DIR)" "$(SIGNED_DIR)"; \
-	echo "Created $(RELEASE_XPI)"
-
-clean:
-	rm -rf $(DIST_DIR)
+$(PREK_GOALS):
+	@node -e "$(strip $(RUN_PREK))" $@
+endif

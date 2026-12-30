@@ -1,5 +1,21 @@
+# Local secrets, including editor backups and per-machine variants
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+# Local tools and source exports
 node_modules/
-.env
 *.zip
+*.zip.*
+*.log
 .DS_Store
-npm-debug.log*
+__pycache__/
+*.pyc
+coverage/
+web-ext-artifacts/
+# Published XPIs remain part of this repository
+/dist/*
+!/dist/REnew-firefox-v*.xpi

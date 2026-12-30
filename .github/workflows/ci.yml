@@ -1,36 +1,53 @@
 name: CI
-
-on:
-  push:
-  pull_request:
-
+on: [push, pull_request]
 permissions:
   contents: read
-
 jobs:
   verify:
-    runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
           cache: npm
-
-      - name: Install Node dependencies
-        run: npm ci
-
-      - name: Install prek
-        uses: taiki-e/install-action@v2
-        with:
-          tool: prek@0.5.2
-
-      - name: Run prek
-        run: prek run --all-files --show-diff-on-failure
-
-      - name: Static analysis
-        run: npm run static
+      - name: Set up native Windows tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command make.exe -ErrorAction SilentlyContinue)) {
+            choco install make --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          Get-Command make.exe, powershell.exe -ErrorAction Stop
+      - run: make help
+      - if: runner.os == 'Windows'
+        run: make install
+      - if: runner.os == 'Linux'
+        run: make install PLAYWRIGHT_INSTALL_FLAGS=--with-deps
+      - run: make check
+      - name: Run native Windows checks with Node missing from the terminal PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Model an older VS Code terminal. The standard 64-bit nodejs
+          # folder points to the real installation selected by setup-node.
+          $nodeDir = Split-Path (Get-Command node.exe -ErrorAction Stop).Source
+          $env:ProgramW6432 = Join-Path $env:RUNNER_TEMP 'Native Program Files'
+          New-Item -ItemType Directory -Path $env:ProgramW6432 -Force | Out-Null
+          New-Item -ItemType Junction -Path (Join-Path $env:ProgramW6432 'nodejs') -Target $nodeDir | Out-Null
+          $env:Path = ($env:Path -split ';' | Where-Object {
+            $_ -and !(Test-Path -LiteralPath (Join-Path $_.Trim('"') 'node.exe'))
+          }) -join ';'
+          if (Get-Command node.exe -ErrorAction SilentlyContinue) {
+            throw 'Expected the parent shell to be unable to find Node.'
+          }
+          make static
+      - run: make export

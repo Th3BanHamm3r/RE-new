@@ -6,9 +6,9 @@
     "target": "ES2022",
     "module": "ES2022",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": false,
-    "skipLibCheck": true,
+    "skipLibCheck": false,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,
@@ -16,13 +16,10 @@
   },
   "include": [
     "background.js",
+    "renew.js",
+    "media.js",
     "contentScript.js",
     "types/**/*.d.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "node_modules/**",
-    "dist",
-    "dist/**"
-  ]
+  "exclude": ["node_modules", "node_modules/**", "dist", "dist/**"]
 }

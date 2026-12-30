@@ -1,30 +1,396 @@
-minimum_prek_version = "0.5.2"
+minimum_prek_version = "0.6.1"
+default_stages = ["manual"]
+fail_fast = true
+exclude = '(^|/)(node_modules|dist|coverage|web-ext-artifacts|\.git)/|(^|/)\.env[^/]*$|\.(xpi|zip)$'
 
-exclude = '(^|/)(node_modules|dist)/'
-
+# The Git stage checks the index, including partially staged files. Manual
+# groups run only when explicitly selected, never via this hook a second time.
 [[repos]]
 repo = "local"
 
 [[repos.hooks]]
-id = "eslint"
-name = "eslint"
+id = "staged-check"
+name = "RE:new staged checks"
+stages = ["pre-commit"]
 language = "system"
-entry = "node ./node_modules/eslint/bin/eslint.js --fix"
-files = "\\.(js|mjs|cjs)$"
+entry = "node --input-type=module -e"
+args = [
+  '''
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+
+const git = (...args) => execFileSync("git", args, {encoding:"utf8"});
+// Read the staged blob rather than an unstaged edit or a link's target.
+// Only blank placeholders and comments may be distributed as templates.
+const entries = git("ls-files","--cached","--stage","-z","--",":(icase).env*",":(icase)**/.env*");
+for (const entry of entries.split("\0").filter(Boolean)) {
+  const [metadata, ...parts] = entry.split("\t");
+  const [mode, blob] = metadata.split(" ");
+  const name = parts.join("\t");
+  if (!/^100(644|755)$/.test(mode) || !/(^|\/)\.env\.example$/.test(name) ||
+      /(^|\/)\.env[^/]*\//i.test(name)) {
+    throw Error("Remove local environment files and linked templates from the Git index before committing.");
+  }
+  const content = git("cat-file","blob",blob);
+  if (content.split(/\r?\n/).some(line => !/^(?:#.*|WEB_EXT_API_(?:KEY|SECRET)\s*=)?$/.test(line.trim()))) {
+    throw Error("Refusing populated credential template in the Git index.");
+  }
+}
+const snapshot = fs.mkdtempSync(path.join(os.tmpdir(), "renew-staged-"));
+try {
+  git("checkout-index","--all","--prefix=" + snapshot.split(path.sep).join("/") + "/");
+  fs.symlinkSync(path.resolve("node_modules"),path.join(snapshot,"node_modules"),
+    process.platform === "win32" ? "junction" : "dir");
+  const env = {...process.env};
+  for (const name of git("rev-parse","--local-env-vars").trim().split(/\s+/)) delete env[name];
+  for (const key of ["MAKEFLAGS","MAKEOVERRIDES","MFLAGS","GNUMAKEFLAGS","WEB_EXT_API_KEY","WEB_EXT_API_SECRET"]) delete env[key];
+  const result = spawnSync("make",["check"],{cwd:snapshot, env, stdio:"inherit"});
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+} finally {
+  fs.rmSync(snapshot,{recursive:true, force:true, maxRetries:3});
+}
+''',
+  "--",
+]
+pass_filenames = false
+always_run = true
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "check-json", groups = ["format", "check"], files = '(^|/)(package(-lock)?|manifest|tsconfig)\.json$' },
+  { id = "check-yaml", groups = ["format", "check"] },
+  { id = "check-toml", groups = ["format", "check"] },
+  { id = "check-merge-conflict", args = ["--assume-in-merge"], groups = [
+    "format",
+    "check"
+  ] },
+]
+
+[[repos]]
+repo = "local"
+
+# Complete a parse pass before writing. Only make format may apply changes.
+# Batch files in one process per tool to avoid starting Node and loading the
+# same formatter plugins or ESLint rules separately on each CPU core.
+[[repos.hooks]]
+id = "prettier-parse"
+require_serial = true
+name = "Parse source, documentation and configuration"
+language = "system"
+entry = "node node_modules/prettier/bin/prettier.cjs --plugin prettier-plugin-toml --debug-check --ignore-unknown --"
+groups = ["format"]
+types = ["text"]
+exclude = '(^|/)\.githooks/|\.(sh|bash|pyi?)$'
+
+[[repos.hooks]]
+id = "shell-syntax"
+name = "Shell syntax"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+const {execFileSync} = require("node:child_process");
+const path = require("node:path");
+const sh = process.platform === "win32"
+  ? path.resolve(execFileSync("git",["--exec-path"],{encoding:"utf8"}).trim(), "../../../usr/bin/sh.exe")
+  : "sh";
+for (const file of process.argv.slice(1)) execFileSync(sh,["-n","--",file],{stdio:"inherit"});
+''',
+  "--",
+]
+files = '(^|/)\.githooks/pre-commit$|\.sh$'
+groups = ["format", "check"]
+
+[[repos.hooks]]
+id = "python-style"
+name = "Ruff and whitespace-sensitive files"
+language = "system"
+entry = "node --input-type=module -e"
+args = [
+  '''
+import fs from "node:fs";
+import { format } from "@wasm-fmt/ruff_fmt";
+const edits = new Map();
+for (const path of process.argv.slice(1)) {
+  const text = fs.readFileSync(path, "utf8");
+  const result = /\.pyi?$/i.test(path)
+    ? format(text, path)
+    : text.replace(/\r\n/g, "\n").replace(/\n*$/, "\n");
+  if (result !== text) edits.set(path, result);
+}
+for (const [path, text] of edits) {
+  if (process.env.RENEW_TARGET === "format") fs.writeFileSync(path, text);
+  else { console.error("Needs formatting", path); process.exitCode = 1; }
+}
+''',
+  "--",
+]
+files = '(^|/)(GNUmakefile|[Mm]akefile|\.gitignore|\.gitattributes)$|\.(mk|pyi?)$'
 types = ["file"]
+groups = ["format", "check"]
+require_serial = true
 
 [[repos.hooks]]
 id = "prettier"
-name = "prettier"
+require_serial = true
+name = "Prettier (non-JavaScript)"
 language = "system"
-entry = "node ./node_modules/prettier/bin/prettier.cjs --write --ignore-unknown"
-files = "\\.(md|css)$"
-types = ["file"]
+entry = "node -e"
+args = [
+  '''
+process.argv.splice(1, 0, "prettier", "--plugin", "prettier-plugin-toml",
+  process.env.RENEW_TARGET === "format" ? "--write" : "--check", "--ignore-unknown", "--");
+require("./node_modules/prettier/bin/prettier.cjs");
+''',
+  "--",
+]
+types = ["text"]
+exclude = '(^|/)\.githooks/|\.(sh|bash|pyi?|[cm]?js)$'
+groups = ["format", "check"]
 
-[[repos]]
-repo = "https://github.com/codespell-project/codespell"
-rev = "v2.4.3"
+[[repos.hooks]]
+id = "shell-format"
+require_serial = true
+name = "Shell and Git hook formatting"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+process.argv.splice(1, 0, "prettier", "--plugin", "prettier-plugin-sh", "--parser", "sh", "--tab-width", "4",
+  process.env.RENEW_TARGET === "format" ? "--write" : "--check", "--");
+require("./node_modules/prettier/bin/prettier.cjs");
+''',
+  "--",
+]
+types = ["file"]
+files = '(^|/)\.githooks/pre-commit$|\.(sh|bash)$'
+groups = ["format", "check"]
+
+[[repos.hooks]]
+id = "eslint-format"
+name = "ESLint JavaScript layout fixes"
+language = "system"
+entry = "node node_modules/eslint/bin/eslint.js --fix --fix-type layout --max-warnings=0 --"
+files = '\.[cm]?js$'
+types = ["file"]
+require_serial = true
+groups = ["format"]
+
+[[repos.hooks]]
+id = "eslint"
+name = "ESLint JavaScript analysis and formatting checks"
+language = "system"
+entry = "node node_modules/eslint/bin/eslint.js --max-warnings=0 --"
+files = '\.[cm]?js$'
+types = ["file"]
+require_serial = true
+groups = ["static", "check"]
 
 [[repos.hooks]]
 id = "codespell"
-args = ["--write-changes"]
+name = "codespell"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+const dir = "node_modules/.codespell";
+if (!require("node:fs").existsSync(dir + "/codespell_lib/__main__.py"))
+  throw Error("Missing codespell. Run make install first.");
+const result = require("node:child_process").spawnSync(python,
+  ["-I", "-B", "-S", "-c", "import runpy, sys; sys.path.insert(0, 'node_modules/.codespell'); runpy.run_module('codespell_lib', run_name='__main__')",
+   "--", ...process.argv.slice(1)], {stdio:"inherit"});
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;
+''',
+  "--",
+]
+types = ["text"]
+exclude = '(^|/)package-lock\.json$'
+require_serial = true
+groups = ["static", "check"]
+
+[[repos.hooks]]
+id = "typescript"
+name = "TypeScript"
+language = "system"
+entry = "node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+pass_filenames = false
+always_run = true
+groups = ["static", "check"]
+
+[[repos.hooks]]
+id = "extension-policy"
+name = "Manifest, runtime permissions and network policy"
+language = "system"
+entry = "node scripts/validate.mjs"
+pass_filenames = false
+always_run = true
+groups = ["static", "check"]
+
+[[repos.hooks]]
+id = "web-ext"
+name = "Mozilla web-ext lint"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+require("node:child_process").execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"),
+  ["scripts/package.py","lint"], {stdio:"inherit"});
+''',
+]
+pass_filenames = false
+always_run = true
+groups = ["static", "check"]
+
+[[repos.hooks]]
+id = "test"
+name = "Node and Firefox tests"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+const files = process.argv.slice(1);
+if (!files.length) throw Error("No test files found. Check tests/ and .gitignore before continuing.");
+const result = require("node:child_process").spawnSync(process.execPath,["--test",...files],{stdio:"inherit"});
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;
+''',
+  "--",
+]
+files = '^tests/.*\.test\.mjs$'
+types = ["file"]
+always_run = true
+require_serial = true
+pass_filenames = true
+verbose = true
+groups = ["test", "check"]
+
+# A bare manual run must never change the version, sign or export a release.
+[[repos.hooks]]
+id = "set-version"
+name = "Set the Firefox and npm versions"
+language = "system"
+entry = "node --input-type=module -e"
+args = [
+  '''
+import fs from "node:fs";
+import { format } from "prettier";
+
+if (process.env.RENEW_TARGET !== "set-version") process.exit(0);
+
+function validate(version) {
+  if (typeof version !== "string" ||
+      !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) ||
+      !version.split(".").every(part => Number.isSafeInteger(Number(part)))) {
+    throw new Error("Expected X.Y.Z with three nonnegative integers and no leading zeros.");
+  }
+  return version;
+}
+
+const files = ["manifest.json", "package.json", "package-lock.json"].map(path => {
+  const stat = fs.lstatSync(path);
+  if (!stat.isFile()) throw new Error("Expected a regular file: " + path);
+  const text = fs.readFileSync(path, "utf8");
+  return { path, mode: stat.mode, text, data: JSON.parse(text) };
+});
+const [manifest, pkg, lock] = files.map(file => file.data);
+const root = lock.packages?.[""];
+const current = validate(manifest.version);
+if ([pkg.version, lock.version, root?.version].some(version => version !== current)) {
+  throw new Error("Version mismatch. Align the manifest, package and both lockfile versions first.");
+}
+const [major, minor, patch] = current.split(".");
+const next = validate(process.env.RENEW_VERSION || [major, minor, Number(patch) + 1].join("."));
+if (current === next) {
+  console.log("Already at " + current);
+  process.exit(0);
+}
+manifest.version = pkg.version = lock.version = root.version = next;
+
+// Prepare all three files before replacing any of them. Keep the original
+// bytes available in case a later rename fails.
+const dir = fs.mkdtempSync(".renew-version-");
+const changed = [];
+try {
+  for (const file of files) {
+    const json = JSON.stringify(file.data, null, 2) + "\n";
+    const output = file.data === manifest ? await format(json, { filepath: file.path }) : json;
+    fs.writeFileSync(dir + "/" + file.path, output, { mode: file.mode });
+  }
+  for (const file of files) {
+    fs.renameSync(dir + "/" + file.path, file.path);
+    changed.push(file);
+  }
+} catch (error) {
+  for (const file of changed.reverse()) fs.writeFileSync(file.path, file.text);
+  throw error;
+} finally {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+console.log("RE:new " + current + " -> " + next);
+''',
+  "--",
+]
+pass_filenames = false
+always_run = true
+verbose = true
+groups = ["set-version"]
+
+[[repos.hooks]]
+id = "package"
+name = "Mozilla unlisted signing"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+if (process.env.RENEW_TARGET === "package") {
+  require("node:child_process").execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"),
+    ["scripts/package.py","sign"], {stdio:"inherit"});
+}
+''',
+]
+pass_filenames = false
+always_run = true
+verbose = true
+groups = ["package"]
+
+[[repos.hooks]]
+id = "export"
+name = "Source ZIP"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+if (process.env.RENEW_TARGET === "export") {
+  require("node:child_process").execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"),
+    ["scripts/package.py","source"], {stdio:"inherit"});
+}
+''',
+]
+pass_filenames = false
+always_run = true
+verbose = true
+groups = ["export"]
+
+[[repos.hooks]]
+id = "verify-xpi"
+name = "Signed payload comparison"
+language = "system"
+entry = "node -e"
+args = [
+  '''
+if (process.env.RENEW_TARGET === "verify-xpi") {
+  require("node:child_process").execFileSync(process.env.PYTHON || (process.platform === "win32" ? "python" : "python3"),
+    ["scripts/package.py","verify"], {stdio:"inherit"});
+}
+''',
+]
+pass_filenames = false
+always_run = true
+verbose = true
+groups = ["verify-xpi"]
